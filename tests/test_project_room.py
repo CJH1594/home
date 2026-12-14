@@ -18,7 +18,10 @@ class RoomTests(unittest.TestCase):
         cache.mkdir(exist_ok=True)
         folder = TemporaryDirectory(dir=cache)
         self.addCleanup(folder.cleanup)
-        self.root = Path(folder.name)
+        state = Path(folder.name) / "homecore/telegram/.data"
+        state.mkdir(mode=0o700, parents=True)
+        self.root = state / "receipts"
+        self.root.mkdir(mode=0o700)
         self.pins = {"pm": "lead", "design": "studio", "home": "room-home"}
         self.roles = {"pm": "Project manager", "design": "Designer", "home": "Home"}
         self.audience = True

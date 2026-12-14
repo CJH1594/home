@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 
 from homecore.telegram import codex_chat
-from homecore.telegram.bindings import open_directory, receipt_db
+from homecore.telegram.bindings import open_receipts, receipt_db
 
 
 def _require(condition):
@@ -15,17 +15,15 @@ def _require(condition):
         raise PermissionError("Unverified project room route")
 
 
-def _private(path):
-    with open_directory(path) as fd:
-        info = os.fstat(fd)
-        _require(info.st_uid == os.geteuid() and not info.st_mode & 0o077)
-    return path
-
-
 def _child(parent, name):
+    with open_receipts(parent) as fd:
+        try:
+            os.mkdir(name, mode=0o700, dir_fd=fd)
+        except FileExistsError:
+            pass
     path = parent / name
-    path.mkdir(mode=0o700, exist_ok=True)
-    return _private(path)
+    with open_receipts(path):
+        return path
 
 
 def _receipts(directory):
@@ -96,7 +94,7 @@ class ProjectRoom:
         self.native, self.rpc_factory = native, rpc_factory
         self.clients = {}
         key = sha256(json.dumps([project, pm_id, chat_id]).encode()).hexdigest()
-        self.root = _child(_private(Path(receipts).absolute()), "room-" + key)
+        self.root = _child(Path(receipts).absolute(), "room-" + key)
         self.db = _receipts(self.root)
 
     def _binding(self, role):

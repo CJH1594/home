@@ -300,7 +300,11 @@ class SetupTests(unittest.TestCase):
         cache.mkdir(exist_ok=True)
         root = TemporaryDirectory(dir=cache)
         self.addCleanup(root.cleanup)
-        self.directory = Path(root.name) / ".local"
+        self.checkout = Path(root.name)
+        self.directory = self.checkout / "homecore/telegram/.data"
+        self.directory.parent.mkdir(parents=True)
+        self.directory.parent.chmod(0o755)
+        self.directory.parent.parent.chmod(0o755)
         self.passphrase = "synthetic long vault phrase"
         self.api_hash = "0123456789abcdef" * 2
 
@@ -308,6 +312,22 @@ class SetupTests(unittest.TestCase):
         answers = iter(["123456", self.api_hash, self.passphrase, self.passphrase])
         script.setup(self.directory, lambda _: next(answers),
                      lambda api, key, ask: (101, "synthetic-private-session"))
+
+    def test_setup_command_uses_private_state_under_normal_source_directories(self):
+        from unittest.mock import patch
+
+        answers = iter(["AUTHORIZE", "123456", self.api_hash, self.passphrase, self.passphrase])
+        with patch("builtins.print"), patch.object(script, "sys") as terminal, patch.object(
+                script, "login", return_value=(101, "synthetic-session")):
+            terminal.flags.isolated = 1
+            result = script.main(["setup"], home=self.checkout, secret=lambda _: next(answers),
+                                 session=lambda api, key: nullcontext(object()))
+        self.assertEqual(result, 0)
+        self.assertEqual(script.unlock(self.directory, lambda _: self.passphrase)[3],
+                         "synthetic-session")
+        self.directory.chmod(0o755)
+        with self.assertRaises(PermissionError):
+            script.unlock(self.directory, self.fail)
 
     def test_interrupted_first_prompt_leaves_no_final_file_and_setup_can_retry(self):
         import subprocess
@@ -347,6 +367,9 @@ setup(Path(sys.argv[1]), lambda _: os._exit(71), None)
     def test_exactly_one_sealed_owner_session_and_no_plaintext(self):
         self.setup_session()
         path, = self.directory.iterdir()
+        self.assertEqual(path.name, "telegram-owner.sealed")
+        self.assertEqual(self.directory.stat().st_mode & 0o777, 0o700)
+        self.assertEqual(self.directory.parent.stat().st_mode & 0o777, 0o755)
         self.assertEqual(path.stat().st_mode & 0o777, 0o600)
         for private in (self.api_hash, self.passphrase, "synthetic-private-session"):
             self.assertNotIn(private.encode(), path.read_bytes())
@@ -354,6 +377,21 @@ setup(Path(sys.argv[1]), lambda _: os._exit(71), None)
                          [123456, self.api_hash, 101, "synthetic-private-session"])
         with self.assertRaises(FileExistsError):
             self.setup_session()
+
+    def test_vault_rejects_linked_ancestor_before_creation_or_prompt(self):
+        checkout = self.directory.parent
+        target = checkout / "target"
+        target.mkdir()
+        alias = checkout / "alias"
+        alias.symlink_to(target)
+        linked = alias / self.directory.name
+        with self.assertRaises(OSError):
+            script.setup(linked, self.fail, self.fail)
+        self.assertFalse((target / self.directory.name).exists())
+        self.setup_session()
+        self.directory.rename(target / self.directory.name)
+        with self.assertRaises(OSError):
+            script.unlock(linked, self.fail)
 
     def test_setup_refuses_unconfirmed_passphrase_or_insecure_directory_before_auth(self):
         def forbidden(*args):

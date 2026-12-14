@@ -1,11 +1,10 @@
 """Verified Telegram input and final answers for pinned Codex 0.177.4 threads."""
 
 from contextlib import closing
-import os
 from pathlib import Path
-import sqlite3
-import stat
 from uuid import uuid4
+
+from homecore.telegram.bindings import receipt_db
 
 
 _LOGIN = "Sign in to Codex locally, then try again."
@@ -67,24 +66,7 @@ class NativeChat:
         self._active = {}
 
     def _open(self):
-        root = self.receipts
-        if any(p.is_symlink() for p in (*reversed(root.parents), root)):
-            raise PermissionError("Linked receipt directory")
-        info = root.stat()
-        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
-            raise PermissionError("Expected private receipt directory")
-        path = root / "native-chat.sqlite"
-        for suffix in ("", "-journal", "-shm", "-wal"):
-            try:
-                info = (root / (path.name + suffix)).lstat()
-            except FileNotFoundError:
-                continue
-            if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
-                    or info.st_uid != os.geteuid() or info.st_mode & 0o077):
-                raise PermissionError("Unsafe receipt file")
-        os.close(os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600))
-        db = sqlite3.connect(path, isolation_level=None)
-        db.execute("PRAGMA temp_store=MEMORY")
+        db = receipt_db(self.receipts, "native-chat.sqlite")
         db.execute("""CREATE TABLE IF NOT EXISTS receipt(
             update_id INTEGER PRIMARY KEY, chat INTEGER, thread TEXT,
             client TEXT UNIQUE, turn TEXT, state TEXT DEFAULT 'waiting',

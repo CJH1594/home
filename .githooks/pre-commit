@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+# Treat renames as deletion plus addition so both names participate.
+if git diff --cached --quiet --no-renames -- .gitignore tests/.gitignore .telegram tests/.telegram-pilot \
+    homecore/telegram 'tests/test_*telegram*.py' 'tests/test_codex*.py' \
+    'tests/test_groups*.py' 'tests/test_project_room*.py' 'tests/test_room_roster*.py' \
+    'tests/test_provision*.py' 'docs/*telegram*' \
+    .githooks/pre-commit tools/lint_telegram.py; then
+    exit 0
+fi
+# Use the gate from the same index as the code it checks.
+gate=$(git show :tools/lint_telegram.py)
+test -n "$gate"
+exec python3 -IB -c "$gate" --staged

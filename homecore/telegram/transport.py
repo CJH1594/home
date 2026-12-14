@@ -14,6 +14,7 @@ from threading import Lock
 from time import monotonic, sleep
 
 from homecore.telegram.bindings import open_directory
+from homecore.telegram.paths import LEGACY_CACHES, OFFSETS, offset_name
 
 
 def _positive_id(value):
@@ -168,20 +169,16 @@ def _check_cursor(directory, name, cursor):
 
 
 @contextmanager
-def _local(local):
-    with open_directory(local) as directory:
-        info = os.fstat(directory)
-        if info.st_uid != os.geteuid() or info.st_mode & 0o077:
-            raise PermissionError("Unsafe Telegram directory")
-        yield directory
-
-
-@contextmanager
-def locked_cursor(local, bot_id, current=None):
-    name = f"telegram-{bot_id}.offset"
-    if (local.parent / ".cache" / name).exists():
+def locked_cursor(root, bot_id, current=None):
+    name = offset_name(bot_id)
+    for cache in LEGACY_CACHES:
+        try:
+            with open_directory(root / cache) as fd:
+                os.stat(name, dir_fd=fd, follow_symlinks=False)
+        except FileNotFoundError:
+            continue
         raise PermissionError("Reconcile legacy Telegram offset before polling")
-    with _local(local) as directory:
+    with open_directory(root / OFFSETS, private_from=root / OFFSETS.parent) as directory:
         if current is not None:
             _check_cursor(directory, name, current)
             yield current
@@ -204,11 +201,11 @@ def read_offset(cursor):
 class HomeBot:
     """Route verified owner DMs and consume one update at a time across streams."""
 
-    def __init__(self, telegram, local, *, owner_id, chat):
+    def __init__(self, telegram, root, *, owner_id, chat):
         if not _positive_id(owner_id):
             raise ValueError("Expected a private Telegram user ID")
         self._telegram = telegram
-        self._local = local
+        self._root = root
         self._owner = owner_id
         self._chat = chat
         self._cursor = None
@@ -219,7 +216,7 @@ class HomeBot:
         """Hold the bot's cursor lock across all polls in the host loop."""
         if self._cursor is not None:
             raise BlockingIOError("Listener already active")
-        with locked_cursor(self._local, self._telegram.bot_id, self._cursor) as cursor:
+        with locked_cursor(self._root, self._telegram.bot_id, self._cursor) as cursor:
             self._cursor = cursor
             try:
                 yield self
@@ -231,7 +228,7 @@ class HomeBot:
         if not self._polling.acquire(blocking=False):
             raise BlockingIOError("Poll already in progress")
         try:
-            with locked_cursor(self._local, self._telegram.bot_id, self._cursor) as cursor:
+            with locked_cursor(self._root, self._telegram.bot_id, self._cursor) as cursor:
                 result = self._poll(cursor)
                 if self._chat is not None:
                     self._chat.pump()

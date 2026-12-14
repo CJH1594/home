@@ -37,7 +37,10 @@ class NativeChatTests(unittest.TestCase):
         cache.mkdir(exist_ok=True)
         folder = TemporaryDirectory(dir=cache)
         self.addCleanup(folder.cleanup)
-        self.directory = Path(folder.name)
+        state = Path(folder.name) / "homecore/telegram/.data"
+        state.mkdir(mode=0o700, parents=True)
+        self.directory = state / "receipts"
+        self.directory.mkdir(mode=0o700)
         self.rpc = Server()
         self.bindings = {101: "pinned"}
         self.sent = []
@@ -253,6 +256,10 @@ class NativeChatTests(unittest.TestCase):
         self.assertFalse(any("login" in name for name, _ in self.rpc.calls))
 
     def test_private_receipt_directory_and_files_reject_unsafe_access_before_rpc(self):
+        self.directory.parent.chmod(0o755)
+        with self.assertRaises(PermissionError):
+            self.connect().submit(101, 5, "question")
+        self.directory.parent.chmod(0o700)
         self.directory.chmod(0o755)
         with self.assertRaises(PermissionError):
             self.connect().submit(101, 6, "question")

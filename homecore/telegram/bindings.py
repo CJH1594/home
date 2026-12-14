@@ -11,22 +11,29 @@ import sqlite3
 import subprocess
 from uuid import UUID
 
+from homecore.telegram.paths import BINDINGS, RECEIPTS
+
 
 @contextmanager
-def open_directory(path):
+def open_directory(path, *, private_from=None):
     """Pin each ancestor before looking up its child. Never resolve a link."""
     if not path.is_absolute() or ".." in path.parts:
         raise PermissionError("Expected absolute directory without traversal")
+    if private_from is not None:
+        require(path.is_relative_to(private_from))
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     fd = os.open("/", flags)
     try:
-        for name in path.parts[1:]:
+        for depth, name in enumerate(path.parts[1:], start=2):
             try:
                 child = os.open(name, flags, dir_fd=fd)
             except NotADirectoryError:
                 raise PermissionError("Expected independent directory") from None
             os.close(fd)
             fd = child
+            if private_from is not None and depth >= len(private_from.parts):
+                info = os.fstat(fd)
+                require(info.st_uid == os.geteuid() and stat.S_IMODE(info.st_mode) == 0o700)
         yield fd
     finally:
         os.close(fd)
@@ -94,7 +101,7 @@ def settings(root):
 
 
 def _settings(root):
-    data = private_read(root / ".local/native-telegram", "bindings.json", 128 * 1024)
+    data = private_read(root / BINDINGS.parent, BINDINGS.name, 128 * 1024)
     config = json.loads(data.decode(), object_pairs_hook=_unique)
     require(set(config) == {"bot", "owner", "username", "listener", "home", "groups"}
             and type(config["owner"]) is int and config["owner"] > 0
@@ -233,19 +240,28 @@ class Sessions:
             raise PermissionError("Session unavailable") from None
 
 
+def open_receipts(directory):
+    """Check the private tree from the state root through any room or role."""
+    for ancestor in (directory, *directory.parents):
+        if ancestor.match(str(RECEIPTS)):
+            return open_directory(directory, private_from=ancestor.parent)
+    raise PermissionError("Expected Telegram receipt directory")
+
+
 def receipt_db(directory, name):
-    with open_directory(directory) as fd:
-        info = os.fstat(fd)
-        require(info.st_uid == os.geteuid() and not info.st_mode & 0o077)
+    with open_receipts(directory) as fd:
+        for suffix in ("-journal", "-wal", "-shm", ""):
+            try:
+                info = os.stat(name + suffix, dir_fd=fd, follow_symlinks=False)
+            except FileNotFoundError:
+                if suffix:
+                    continue
+                flags = os.O_CREAT | os.O_EXCL | os.O_RDWR | os.O_NOFOLLOW
+                os.close(os.open(name, flags, 0o600, dir_fd=fd))
+                break
+            require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+                    and info.st_uid == os.geteuid() and not info.st_mode & 0o077)
     path = directory / name
-    os.close(os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600))
-    for suffix in ("", "-journal", "-wal", "-shm"):
-        try:
-            info = (directory / (path.name + suffix)).lstat()
-        except FileNotFoundError:
-            continue
-        require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1
-                and info.st_uid == os.geteuid() and not info.st_mode & 0o077)
     db = sqlite3.connect(path, isolation_level=None)
     db.execute("PRAGMA temp_store=MEMORY")
     return db
