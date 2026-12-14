@@ -1,0 +1,10 @@
+# Optional owner CLI only. Offline bindings verified on CPython 3.9.
+Telethon==1.46.0
+cryptography==51.0.1
+qrcode==8.2
+cffi==2.0.0
+pyasn1==0.6.5
+pyaes==1.6.1
+pycparser==2.23
+rsa==4.9.1
+typing-extensions==4.16.0
