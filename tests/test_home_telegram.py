@@ -98,10 +98,12 @@ class HostTests(unittest.TestCase):
         tmp = TemporaryDirectory(dir=cache)
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        self.private = self.root / ".local/native-telegram"
+        self.private = self.root / "homecore/telegram/.data"
         self.private.mkdir(mode=0o700, parents=True)
+        self.private.parent.chmod(0o755)
+        self.private.parent.parent.chmod(0o755)
         (self.private / "receipts").mkdir(mode=0o700)
-        self.cursor = self.root / "work/ops/.local/telegram-900.offset"
+        self.cursor = self.private / "offsets/telegram-900.offset"
         self.cursor.parent.mkdir(mode=0o700, parents=True)
         self.cursor.touch(mode=0o600)
         self.cursor.write_text("51")
@@ -168,6 +170,25 @@ class HostTests(unittest.TestCase):
                             dict(pid=pid, name="codex", cwd=str(self.project if pid in (72, 73) else self.root), argv=self.argv)]))
         raise AssertionError(args)
 
+    def test_linked_source_ancestor_blocks_listener_before_receipt_creation(self):
+        self.save()
+        source = self.private.parent
+        target = source.rename(self.root / "redirect")
+        source.symlink_to(target)
+        with self.assertRaises(OSError):
+            self.listen()
+        self.assertFalse(list((target / ".data/receipts").iterdir()))
+        self.assertFalse(self.rpc.calls)
+
+    def test_management_refuses_exposed_receipts_parent(self):
+        from types import SimpleNamespace
+        from homecore.telegram.managed import ManagedBots
+
+        self.private.chmod(0o755)
+        with self.assertRaises(PermissionError):
+            ManagedBots(self.manager, SimpleNamespace(root=self.root)).close()
+        self.assertFalse((self.private / "receipts/managed.sqlite").exists())
+
     def test_owner_dm_starts_only_on_existing_home_thread_and_advances_original_cursor(self):
         self.save()
         self.wire.succeed([update(text="private question")])
@@ -178,6 +199,9 @@ class HostTests(unittest.TestCase):
         self.assertEqual(start["threadId"], self.home["thread_id"])
         self.assertEqual(start["input"][0]["text"], "private question")
         self.assertEqual(self.cursor.read_text(), "52")
+        for name in ("managed.sqlite", "native-chat.sqlite"):
+            path = self.private / "receipts" / name
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
 
     def test_group_pm_final_recovered_only_to_origin_without_private_reply_context(self):
         self.config["groups"].append(self.group)
@@ -442,6 +466,20 @@ class HostTests(unittest.TestCase):
         self.listen()
         self.assertEqual(len(self.wire.sent), 1)
         self.assertFalse(self.rpc.calls)
+
+    def test_missing_cursor_blocks_provisioning_before_manager_lookup(self):
+        from unittest.mock import patch
+        from homecore.telegram.provision_telegram import run as provision
+
+        self.group["managed"] = dict(username="DemoPMBot", name="Demo PM", after_update_id=50)
+        self.config["groups"].append(self.group)
+        self.save()
+        self.cursor.unlink()
+        with patch("homecore.telegram.home_telegram.keychain", side_effect=AssertionError):
+            with self.assertRaises(FileNotFoundError):
+                provision(["demo", "--create", "--apply"], root=self.root,
+                          prompt=lambda phrase: phrase.splitlines()[-1])
+        self.assertFalse(self.cursor.exists())
 
     def test_only_matching_fresh_owner_creation_binds_one_child_across_restart(self):
         from homecore.telegram.provision_telegram import run as provision

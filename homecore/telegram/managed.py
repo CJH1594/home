@@ -7,6 +7,7 @@ import re
 from urllib.parse import urlencode
 
 from homecore.telegram.bindings import require
+from homecore.telegram.paths import RECEIPTS
 from homecore.telegram.transport import ManagedTelegramHTTP, TelegramError, TelegramHTTP, direct_owner
 
 
@@ -138,7 +139,7 @@ class ManagedBots:
         from homecore.telegram.bindings import receipt_db
 
         self.manager, self.sessions = manager, sessions
-        self.db = receipt_db(sessions.root / ".local/native-telegram/receipts", "managed.sqlite")
+        self.db = receipt_db(sessions.root / RECEIPTS, "managed.sqlite")
         self.db.execute("""CREATE TABLE IF NOT EXISTS creation(
             scope TEXT PRIMARY KEY, project TEXT UNIQUE, chat INTEGER UNIQUE,
             bot INTEGER UNIQUE, update_id INTEGER UNIQUE, status TEXT, title_hash TEXT)""")

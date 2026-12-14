@@ -1,7 +1,7 @@
 """Review one managed Telegram identity in a private owner terminal."""
 
 import argparse
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, ExitStack
 import fcntl
 import secrets
 import stat
@@ -13,12 +13,13 @@ import re
 from pathlib import Path
 import sys
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).absolute().parents[2]
 if __name__ == "__main__":
     sys.path.insert(0, str(ROOT))
 
-from homecore.telegram.bindings import Sessions, require, settings
+from homecore.telegram.bindings import Sessions, open_directory, require, settings
 from homecore.telegram.managed import ManagedBots
+from homecore.telegram.paths import STATE, VAULT
 from homecore.telegram.transport import locked_cursor, read_offset
 
 
@@ -67,15 +68,16 @@ def run(argv, *, root=ROOT, prompt=getpass.getpass, manager=None, connect=None):
         return plan
     phrase = "CONFIRM " + sha256(plan.encode()).hexdigest()[:16]
     require(prompt(plan + "\nType the following phrase to confirm\n" + phrase) == phrase)
-    local = root / "work/ops/.local"
-    if not (args.retire or cleanup):
-        require(settings(root) == config)
-        sessions.active(chat)
-        if manager is None:
-            from homecore.telegram.home_telegram import keychain
-            manager = keychain(config["bot"])
-        require(manager.bot_id == config["bot"] and manager.username == config["username"])
-    with locked_cursor(local, config["bot"]) as cursor, closing(ManagedBots(manager, sessions)) as bots:
+    with locked_cursor(root, config["bot"]) as cursor, ExitStack() as stack:
+        offset = read_offset(cursor)
+        if not (args.retire or cleanup):
+            require(settings(root) == config)
+            sessions.active(chat)
+            if manager is None:
+                from homecore.telegram.home_telegram import keychain
+                manager = keychain(config["bot"])
+            require(manager.bot_id == config["bot"] and manager.username == config["username"])
+        bots = stack.enter_context(closing(ManagedBots(manager, sessions)))
         require(settings(root) == config)
         if args.retire or cleanup:
             return bots.retire(chat, reconciled=cleanup)
@@ -85,7 +87,7 @@ def run(argv, *, root=ROOT, prompt=getpass.getpass, manager=None, connect=None):
         if not (args.create or args.api or args.attest or args.reconcile is not None):
             return bots.change(chat, args.request, args.name)
         require("after_update_id" in room["managed"])
-        require(read_offset(cursor) == room["managed"]["after_update_id"] + 1)
+        require(offset == room["managed"]["after_update_id"] + 1)
         if args.reconcile is not None:
             return bots.reconcile(chat, int(args.reconcile))
         if args.attest:
@@ -170,22 +172,16 @@ class TelegramOwner:
         return chat.id
 
 
-VAULT = "telegram-owner.sealed"
-
-
 def _private(info):
     if info.st_uid != os.getuid() or info.st_mode & 0o077:
         raise PermissionError("Expected private owner storage")
 
 
+@contextmanager
 def _directory(directory):
-    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    try:
+    with open_directory(directory, private_from=directory) as fd:
         _private(os.fstat(fd))
-    except BaseException:
-        os.close(fd)
-        raise
-    return fd
+        yield fd
 
 
 def _cipher(password, salt):
@@ -196,9 +192,12 @@ def _cipher(password, salt):
 
 
 def setup(directory, secret, authorize):
-    directory.mkdir(mode=0o700, exist_ok=True)
-    fd = _directory(directory)
-    try:
+    with open_directory(directory.parent) as parent:
+        try:
+            os.mkdir(directory.name, mode=0o700, dir_fd=parent)
+        except FileExistsError:
+            pass
+    with _directory(directory) as fd:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         try:
             os.stat(VAULT, dir_fd=fd, follow_symlinks=False)
@@ -231,13 +230,10 @@ def setup(directory, secret, authorize):
             os.unlink(stage, dir_fd=fd)
             raise
         os.fsync(fd)
-    finally:
-        os.close(fd)
 
 
 def unlock(directory, secret):
-    fd = _directory(directory)
-    try:
+    with _directory(directory) as fd:
         with os.fdopen(os.open(VAULT, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
                                dir_fd=fd), "rb") as src:
             info = os.fstat(src.fileno())
@@ -245,8 +241,6 @@ def unlock(directory, secret):
             if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > 8192:
                 raise PermissionError("Unsafe vault")
             data = src.read()
-    finally:
-        os.close(fd)
     cipher = _cipher(secret("Private vault passphrase: "), data[:16])
     return json.loads(cipher.decrypt(data[16:28], data[28:], VAULT.encode()))
 
@@ -297,7 +291,7 @@ def main(argv, *, home=ROOT, secret=getpass.getpass, session=client_session):
             print("Use an isolated interpreter (-I) and a private terminal.", file=sys.stderr)
             return 2
 
-    directory = home / ".local"
+    directory = home / STATE
     if argv == ["setup"]:
         if secret("Create one private Telegram user session. Enter AUTHORIZE: ") != "AUTHORIZE":
             raise PermissionError("Cancelled")

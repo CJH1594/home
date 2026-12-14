@@ -61,8 +61,9 @@ one of these options. Verify the agent, project, bot and audience each time.
   Verify the exact two-member audience before shared delivery resumes.
 - A rejection before the creation write leaves no reservation. Correct the
   plan and preview again. After an uncertain API write inspect the private
-  `creation` receipt in `receipts/managed.sqlite` against Telegram. Preserve
-  the original settings and IDs. Never repeat a write to discover its outcome.
+  `creation` receipt in `homecore/telegram/.data/receipts/managed.sqlite`
+  against Telegram. Preserve the original settings and IDs. Never repeat
+  a write to discover its outcome.
   - For `creating` or `inviting`, independently confirm the child ID, creator,
     manager and exact three-member audience. For a new group replace only
     `chat` with its verified negative ID. Use `--reconcile 801` with the actual
@@ -80,7 +81,9 @@ one of these options. Verify the agent, project, bot and audience each time.
 1. [Register your own Telegram application](https://core.telegram.org/api/obtaining_api_id).
    Keep its API ID and hash private. Enable management for your Home bot
    in BotFather and independently verify its numeric ID and username.
-2. From the Home root, install the optional client in the ignored cache.
+2. From the Home root, verify that Git ignores `homecore/telegram/.data/`.
+   Reconcile any existing vault first. Setup creates a new session and never
+   migrates an existing one. Install the optional client in the ignored cache.
    These commands use uv and the tested system Python 3.9. Core Home
    requires only the standard library.
 
@@ -100,9 +103,10 @@ one of these options. Verify the agent, project, bot and audience each time.
 
 The session can act as your user account. Telethon uses an in-memory
 StringSession. The CLI stores it with the application credentials in
-`.local/telegram-owner.sealed` under this checkout, with directory mode 0700
-and file mode 0600. AES-256-GCM authenticates the data with a scrypt-derived
-key. Keep the passphrase separate. Encryption cannot protect an unlocked
+`homecore/telegram/.data/telegram-owner.sealed` under this checkout.
+Setup creates `.data/` with mode 0700 and the vault with mode 0600.
+The source directories keep their existing permissions. AES-256-GCM
+authenticates the data with a scrypt-derived key. Keep the passphrase separate. Encryption cannot protect an unlocked
 process or a compromised Mac. Setup refuses to overwrite the vault. If setup
 breaks after scanning, check Telegram Devices and revoke the incomplete
 session before recovery. Revoke there also if the vault or passphrase is

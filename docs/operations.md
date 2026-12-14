@@ -41,9 +41,10 @@ Preserve existing layouts. Choose a root for new work by ownership and scope.
 Each project owns its own `release/` directory. Home has no shared release directory.
 
 Keep build outputs, temporary files and test roots in the owning checkout's
-ignored `.cache/`. Verify exclusion with `git check-ignore .cache/`. Preserve
-private `.local/` records, including legacy state, receipts and cursors,
-outside Git and cache cleanup.
+ignored `.cache/`. Verify exclusion with `git check-ignore .cache/`. Keep
+all private Telegram state in `homecore/telegram/.data/` within this checkout.
+Verify exclusion with `git check-ignore homecore/telegram/.data/` before setup.
+Preserve this directory and previous private records outside cache cleanup.
 
 Place finished deliverables in the project’s `release/` and link each from
 `docs/` with its purpose and usage. Check the relative link and open the
@@ -65,7 +66,8 @@ automatically to the originating chat.
 | `/steer instruction` | `/steer@BotName instruction` | Redirect the active turn. |
 | `/stop` | `/stop@BotName` | Interrupt the active turn. |
 
-Chat and controls grant no execution approval. Before any cutover, follow
+Chat and controls grant no execution approval. Reconcile bindings, receipts
+and the cursor before enabling the listener. Follow
 [the operator transition and enrollment checks](telegram-project-rooms.md#operator-transition).
 Only the authorized operator runs the single listener from the trusted Home checkout.
 

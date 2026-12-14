@@ -213,9 +213,11 @@ class HomeBotTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         root = Path(directory.name)
         self.home = root / "home"
-        self.local = self.home / "work" / "ops" / ".local"
-        self.local.mkdir(mode=0o700, parents=True)
-        self.cursor = self.local / "telegram-900.offset"
+        self.private = self.home / "homecore/telegram/.data"
+        self.private.mkdir(mode=0o700, parents=True)
+        self.offsets = self.private / "offsets"
+        self.offsets.mkdir(mode=0o700, parents=True)
+        self.cursor = self.offsets / "telegram-900.offset"
         self.wire = Wire()
         self.telegram = TelegramHTTP(TOKEN, transport=self.wire)
         self.cursor.touch(mode=0o600)
@@ -224,7 +226,7 @@ class HomeBotTests(unittest.TestCase):
 
     def bot(self, **options):
         options.setdefault("chat", self.chat)
-        return HomeBot(self.telegram, self.local, owner_id=101, **options)
+        return HomeBot(self.telegram, self.home, owner_id=101, **options)
 
     def test_verified_dm_reaches_native_thread_without_ack_or_local_copy(self):
         question = "Please explain this line.\n/confirm demo 1"
@@ -233,7 +235,7 @@ class HomeBotTests(unittest.TestCase):
         self.assertEqual(self.chat.submissions, [(101, 51, question)])
         self.assertEqual(self.chat.pumps, 1)
         self.assertEqual(len(self.wire.requests), 1)
-        self.assertEqual(list(self.local.iterdir()), [self.cursor])
+        self.assertEqual(list(self.offsets.iterdir()), [self.cursor])
         self.assertEqual(self.cursor.read_bytes(), b"52")
 
     def test_listener_resumes_same_cursor_after_dropped_poll(self):
@@ -297,7 +299,7 @@ class HomeBotTests(unittest.TestCase):
             self.wire.succeed([update(number, text)])
             self.assertEqual(bot.poll_once(), "ignored")
         self.assertEqual(len(self.wire.requests), 3)
-        self.assertEqual(list(self.local.iterdir()), [self.cursor])
+        self.assertEqual(list(self.offsets.iterdir()), [self.cursor])
 
     def test_invalid_or_indirect_updates_never_reach_native_chat(self):
         cases = ({"from": {"id": 202, "is_bot": False}},
@@ -334,11 +336,11 @@ class HomeBotTests(unittest.TestCase):
     def test_misconfigured_owner_is_rejected_before_polling(self):
         for value in (None, "101", 101.0, True, -101):
             with self.assertRaises(ValueError):
-                HomeBot(TelegramHTTP(TOKEN, transport=self.wire), self.local,
+                HomeBot(TelegramHTTP(TOKEN, transport=self.wire), self.home,
                         owner_id=value, chat=self.chat)
 
     def test_private_directory_and_offset_are_required_before_poll(self):
-        local = self.local
+        local = self.offsets
         local.chmod(0o755)
         with self.assertRaises(PermissionError):
             self.bot().poll_once()
@@ -355,18 +357,48 @@ class HomeBotTests(unittest.TestCase):
             self.bot().poll_once()
         self.assertEqual(self.wire.requests, [])
 
-    def test_legacy_replay_state_requires_reconciliation_before_first_poll(self):
-        legacy = self.local.parent / ".cache" / "telegram-900.offset"
-        legacy.parent.mkdir()
-        legacy.write_text("52")
-        with self.assertRaises(PermissionError):
+    def test_missing_cursor_never_bootstraps_from_cache_or_zero(self):
+        self.cursor.unlink()
+        with self.assertRaises(FileNotFoundError):
+            self.bot().poll_once()
+        self.assertFalse(self.cursor.exists())
+        self.assertEqual(self.wire.requests, [])
+
+    def test_private_root_rechecked_before_each_poll(self):
+        with self.bot().listening() as bot:
+            self.private.chmod(0o755)
+            with self.assertRaises(PermissionError):
+                bot.poll_once()
+            self.private.chmod(0o700)
+            target = self.private.rename(self.home / "redirect")
+            self.private.symlink_to(target)
+            with self.assertRaises(OSError):
+                bot.poll_once()
+        self.assertEqual(self.wire.requests, [])
+
+    def test_linked_legacy_cache_blocks_polling(self):
+        cache = self.home / "work/ops/.cache"
+        cache.parent.mkdir(parents=True)
+        cache.symlink_to(self.home / "missing")
+        with self.assertRaises(OSError):
             self.bot().poll_once()
         self.assertEqual(self.wire.requests, [])
-        self.assertEqual(legacy.read_text(), "52")
+
+    def test_legacy_replay_state_requires_reconciliation_before_first_poll(self):
+        for cache in ("work/ops/.cache", ".cache"):
+            with self.subTest(cache=cache):
+                legacy = self.home / cache / "telegram-900.offset"
+                legacy.parent.mkdir(parents=True)
+                legacy.write_text("52")
+                with self.assertRaises(PermissionError):
+                    self.bot().poll_once()
+                self.assertEqual(self.wire.requests, [])
+                self.assertEqual(legacy.read_text(), "52")
+                legacy.unlink()
 
     def test_cache_purge_and_restart_preserve_the_consumed_offset(self):
-        cache = self.local.parent / ".cache"
-        cache.mkdir()
+        cache = self.home / "work/ops/.cache"
+        cache.mkdir(parents=True)
         self.wire.succeed([update()])
         self.assertEqual(self.bot().poll_once(), "submitted")
         shutil.rmtree(cache)
@@ -405,7 +437,7 @@ class HomeBotTests(unittest.TestCase):
             with self.assertRaises(PermissionError):
                 bot.poll_once()
             self.cursor.chmod(0o600)
-            self.cursor.rename(self.local / "previous")
+            self.cursor.rename(self.offsets / "previous")
             self.cursor.touch(mode=0o600)
             with self.assertRaises(PermissionError):
                 bot.poll_once()

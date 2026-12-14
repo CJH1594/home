@@ -52,17 +52,17 @@ client ID. Check the current turn before issuing a fresh control.
 Only an authorized operator handles private inputs. Keep them out of Git,
 agent prompts and logs. Leave the current listener untouched during review.
 
-1. Reconcile each legacy binding with the current project Markdown, registry
-   and the owner. Inspect the old private `config.json`, including the primary
-   group and additional groups, the paired `*.thread` pins and any room roster.
-   Preserve the originals, approval files, sealed vault, managed IDs and receipts.
-   Never execute the old `approval.py`. Resolve pending decisions, sends, bot
-   changes and unfinished turns before switching. Legacy receipts without
-   matching session scope cannot authorize delivery or directed replies.
-2. Prepare `.local/native-telegram/bindings.json` privately. Use owner-only
-   0700 directories and 0600 regular single-link files without symlinks.
-   Start from the [synthetic listener fixture](../tests/test_home_telegram.py).
-   Use exactly these fields.
+1. Before enabling Telegram, reconcile each binding and thread pin with the
+   current project record, registry and owner. Preserve original records,
+   approvals, sealed sessions, managed IDs and receipts. Resolve pending
+   decisions, sends, bot changes and unfinished turns. No command migrates
+   previous state or starts a listener automatically.
+2. Verify Git ignores `homecore/telegram/.data/` in the trusted checkout.
+   Leave source directories at their normal permissions. Use owner-only
+   0700 for `.data/` and all directories beneath it, including `receipts/`
+   and `offsets/`. Use 0600 regular single-link files. Reject symlinks at
+   every level. Prepare `homecore/telegram/.data/bindings.json` privately
+   with exactly these fields.
 
    - `owner` is a positive integer. `bot` is the manager's decimal string ID.
      Keep its exact `username` and the distinct foreground `listener` pane.
@@ -89,16 +89,21 @@ agent prompts and logs. Leave the current listener untouched during review.
    optional child are the entire private audience. Reconcile every discrepancy
    before enabling that route. The operator maintains revision, PM and assignment
    pins from the project record. Withdraw stale bindings immediately on changes.
-4. Only on approved cutover stop the previous listener, confirm exclusive
-   ownership and recheck the latest positive `work/ops/.local/telegram-<bot>.offset`.
-   Preserve that file and both stores under `.local/native-telegram/` in place.
-   Inventory `receipts/` and each legacy `rooms/<absolute-chat-id>/room-*/`
-   (use the positive magnitude of the chat ID). Reconcile each `routing.sqlite`,
-   specialist `native-chat.sqlite` and associated sidecars with the original
-   updates, client IDs and message IDs. New rooms use `receipts/room-*/`.
-   Keep old receipts as evidence only. Resolve outstanding effects before
-   switching. Install the reviewed binding atomically and follow
-   the [foreground command](operations.md#telegram-chat).
+4. At approved cutover, stop the previous listener and confirm exclusive
+   ownership. Reconcile the last consumed update with all prior cursors,
+   including any in `work/ops/.cache/` or `.cache/`. Preserve evidence and
+   resolve cache conflicts before polling. Install the verified next positive
+   update ID as decimal digits without a newline in
+   `homecore/telegram/.data/offsets/telegram-<id>.offset`. Use the manager bot ID.
+   A missing cursor blocks polling.
+5. Reconcile managed, native and room receipts and SQLite sidecars against
+   original updates, client IDs and message IDs. Preserve the reviewed stores
+   under `homecore/telegram/.data/receipts/`. Receipts without matching
+   session scope cannot authorize delivery or directed replies. Verify the
+   optional owner vault at `homecore/telegram/.data/telegram-owner.sealed`.
+   Resolve outstanding effects, install the reviewed binding atomically
+   and follow the
+   [foreground command](operations.md#telegram-chat).
    Verify an authorized DM, group `/project` and `/team` on their original
    threads. Reply only to newly verified role messages. Never reset the cursor,
    recreate a missing thread or retry an uncertain send. On discrepancy stop

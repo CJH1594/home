@@ -8,7 +8,7 @@ import signal
 import subprocess
 import sys
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).absolute().parents[2]
 if __name__ == "__main__":
     sys.path.insert(0, str(ROOT))
 
@@ -17,9 +17,10 @@ from homecore.telegram.codex_chat import NativeChat, parts
 from homecore.telegram.codex_rpc import CodexRPC
 from homecore.telegram.managed import ManagerHTTP, ManagerStream, ManagedBots
 from homecore.telegram.groups import PrivateGroup, group_text
+from homecore.telegram.paths import RECEIPTS
 from homecore.telegram.project_room import ProjectRoom
 from homecore.telegram.room_roster import RoomRoster
-from homecore.telegram.transport import HomeBot
+from homecore.telegram.transport import HomeBot, locked_cursor, read_offset
 
 
 def run(manager, *, root, rpc, stop, command=herdr, process=_process, rpc_factory=CodexRPC):
@@ -30,7 +31,7 @@ def run(manager, *, root, rpc, stop, command=herdr, process=_process, rpc_factor
     sessions.listener()
 
     rooms = {}
-    receipts = root / ".local/native-telegram/receipts"
+    receipts = root / RECEIPTS
 
     def audience(chat, role="pm"):
         sessions.thread(chat)
@@ -99,7 +100,7 @@ def run(manager, *, root, rpc, stop, command=herdr, process=_process, rpc_factor
     client = partial(NativeChat, cwd=sessions.cwd, before_dispatch=verify)
     native = client(rpc, receipts=receipts, verify=sessions.thread, send=service,
                     deliver=deliver, room_binding=bots.scope)
-    host = HomeBot(stream, root / "work/ops/.local", owner_id=sessions.owner, chat=native)
+    host = HomeBot(stream, root, owner_id=sessions.owner, chat=native)
     with closing(bots), host.listening(), ExitStack() as clients:
         for chat, group in sessions.groups.items():
             room = ProjectRoom(chat_id=chat, project=group["project"], pm_id=group["pm"],
@@ -138,8 +139,10 @@ def main(argv):
 
     signal.signal(signal.SIGINT, stop)
     signal.signal(signal.SIGTERM, stop)
-    with closing(CodexRPC()) as rpc:
+    with locked_cursor(ROOT, bot) as cursor:
+        read_offset(cursor)
         manager = keychain(bot)
+    with closing(CodexRPC()) as rpc:
         run(manager, root=ROOT, rpc=rpc, stop=lambda: stopping)
     return 0
 

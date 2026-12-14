@@ -57,3 +57,7 @@ bindings.json
 telegram-*.json
 native-telegram/
 telegram-owner/
+
+# Private Telegram state and pilot recovery records
+/homecore/telegram/.data/
+/tests/.telegram-pilot/

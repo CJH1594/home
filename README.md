@@ -60,7 +60,7 @@ test "$HERDR_ENV" = 1 && herdr --skill
 ```
 
 If the check fails, reopen the shell inside Herdr. Follow
-[Home’s pane rules](.agents/skills/herdr/SKILL.md) for project sessions.
+[Home’s pane rules](docs/agents/orchestration.md) for project sessions.
 
 ## Check this checkout
 
@@ -81,6 +81,20 @@ TMPDIR="$PWD/.cache" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
 Optional Telegram API tests may skip. If the [owner environment](docs/telegram-provisioning.md#optional-api-session-setup)
 already exists, substitute `.cache/telegram-owner/bin/python` for `python3`
 in the test command to include them.
+
+### Telegram lint
+
+For staged Telegram changes, the pre-commit hook automatically runs
+`python3 -B tools/lint_telegram.py --staged`. The checks must pass before
+commit. Unrelated commits require no Telegram checks.
+
+To install the local pre-commit hook, check `git config --get core.hooksPath`
+and look for an existing pre-commit hook. If neither exists, run
+`git config --local core.hooksPath .githooks`. Otherwise, keep the existing
+setup and include the staged check in its pre-commit hook.
+
+To check the working tree manually, run `python3 -B tools/lint_telegram.py`
+from the repository root. This step is optional.
 
 ## Work on a project
 

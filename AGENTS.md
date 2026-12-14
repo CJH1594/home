@@ -14,7 +14,7 @@ For handoffs, recovery or legacy records, follow [project recovery](docs/agents/
 
 For staffing, delegation, review or retirement, follow [ADR-0003](docs/adr/0003-delegated-orchestration.md).
 Before project pane operations, verify `HERDR_ENV=1` inside Herdr. Use
-`herdr --skill` for the CLI and [Home’s pane rules](.agents/skills/herdr/SKILL.md)
+`herdr --skill` for the CLI and [Home’s pane rules](docs/agents/orchestration.md)
 for session identity, dispatch and retirement.
 
 Keep the public distribution separate from the private operational checkout.
@@ -23,6 +23,10 @@ Never upload operational data, private Wiki content or real Telegram credentials
 For development, use the [offline test setup](README.md#check-this-checkout) with synthetic
 roots under this checkout’s ignored `.cache/`. Keep development isolated from live
 accounts, host settings, other projects and private data.
+
+For staged Telegram changes, let the [pre-commit hook](README.md#telegram-lint)
+run Telegram lint and fix any failures before committing. Unrelated commits
+require no Telegram checks.
 
 Use English for Home’s agent instructions and system-generated messages.
 When writing or updating instructions, follow `mattpocock-skills:writing-for-agents`.
