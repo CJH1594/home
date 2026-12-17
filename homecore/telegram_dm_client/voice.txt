@@ -1,0 +1,57 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Home Voice</title><style>
+body {margin:0;background:#f6f5ef;color:#182e2b;font:17px/1.6 system-ui;display:grid;place-items:center;min-height:100svh}
+main {width:min(85vw,440px)} small {letter-spacing:.15em;font-weight:650;color:#276459}
+button {font:inherit;font-weight:600;color:white;background:#ac4037;border:0;border-radius:15px;padding:15px;width:100%}
+</style><main><small>HOME VOICE</small><h1>Connecting…</h1><p role="status">Allow microphone access to speak.</p>
+<button>End call</button><audio autoplay playsinline muted></audio></main><script>
+const $ = tag => document.querySelector(tag), button = $('button'), speaker = $('audio'), token = location.hash.slice(1)
+history.replaceState(null, '', '/')
+let pc, ws, track
+const fail = () => end('Connection unavailable. Check Tailscale and request /voice again.'), timer = setTimeout(fail, 60000)
+function end(reason) {
+  if (button.hidden) return
+  button.hidden = true
+  clearTimeout(timer)
+  track?.stop()
+  pc?.close()
+  ws?.close()
+  speaker.srcObject = null
+  $('h1').textContent = 'Call ended'
+  $('p').textContent = reason
+}
+window.onpagehide = button.onclick = () => end('Microphone off.')
+async function connect() {
+  if (!token) return fail()
+  const stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true}})
+  track = stream.getAudioTracks()[0]
+  if (button.hidden) return track.stop()
+  Object.assign(track, {enabled:false, onended:fail})
+  pc = new RTCPeerConnection()
+  pc.addTrack(track, stream)
+  const send = type => { if (!button.hidden) ws.send(JSON.stringify({type})) }
+  pc.createDataChannel('oai-events').onopen = () => send('transportReady')
+  pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') fail() }
+  pc.ontrack = e => { if (!button.hidden) speaker.srcObject = new MediaStream([e.track]) }
+  $('p').textContent = 'Waiting for Codex…'
+  await pc.setLocalDescription(await pc.createOffer())
+  if (button.hidden) return
+  ws = new WebSocket('wss://' + location.host + '/')
+  ws.onopen = () => { if (!button.hidden) [token, pc.localDescription.sdp].forEach(value => ws.send(value)) }
+  ws.onclose = ws.onerror = fail
+  ws.onmessage = event => signal(event.data).catch(fail)
+  async function signal(data) {
+    if (button.hidden) return
+    const {type, sdp, controls} = JSON.parse(data)
+    if (type === 'applyAnswer') return pc.setRemoteDescription({type:'answer',sdp})
+    clearTimeout(timer)
+    $('h1').textContent = 'Home'
+    speaker.muted = controls.speakerSuppressed
+    track.enabled = !controls.microphoneMuted
+    $('p').textContent = track.enabled ? 'Connected. Speak now.' : 'Microphone muted.'
+    send('audioControlsApplied')
+    if (!speaker.muted && speaker.srcObject) await speaker.play()
+  }
+}
+connect().catch(() => end('Check your microphone permission and request a new /voice link.'))
+</script></html>

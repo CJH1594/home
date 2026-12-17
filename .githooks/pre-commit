@@ -2,6 +2,7 @@
 set -eu
 # Treat renames as deletion plus addition so both names participate.
 if git diff --cached --quiet --no-renames -- .gitignore tests/.gitignore .telegram tests/.telegram-pilot \
+    homecore/telegram_dm_client tests/dm_client \
     homecore/telegram 'tests/test_*telegram*.py' 'tests/test_codex*.py' \
     'tests/test_groups*.py' 'tests/test_project_room*.py' 'tests/test_room_roster*.py' \
     'tests/test_provision*.py' 'docs/*telegram*' \

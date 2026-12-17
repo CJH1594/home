@@ -46,8 +46,8 @@ codex plugin add mattpocock-skills@mattpocock
 
 ### Optional Herdr setup
 
-The current Telegram integration requires Herdr. Offline tests and the Wiki
-work without it. Install Herdr separately with Homebrew.
+Home Voice, PM bot registration and the group listener require Herdr.
+The standalone DM client, offline tests and Wiki work without it. Install Herdr separately with Homebrew.
 
 ```sh
 brew install herdr
@@ -131,7 +131,13 @@ upgrades, submissions and curation.
 
 ## Optional Telegram
 
-After [Herdr setup](#optional-herdr-setup), verify Codex sessions, private bindings and
+Use the [personal DM client](homecore/telegram_dm_client/README.md) to
+connect one dedicated bot to one Codex session. It supports steering,
+queued follow-ups, model selection, progress, attachments and an opt-in
+Home Voice preview. Run its [offline tests](homecore/telegram_dm_client/README.md#one-personal-chat)
+separately from the legacy Telegram suite. Use only one listener per bot.
+
+For the legacy group listener, after [Herdr setup](#optional-herdr-setup), verify Codex sessions, private bindings and
 Keychain credentials. An authorized operator must [verify enrollment](docs/telegram-project-rooms.md#operator-transition)
 before starting the [single listener](docs/operations.md#telegram-chat).
 [Dedicated bots](docs/telegram-provisioning.md) are optional.

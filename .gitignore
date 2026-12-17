@@ -60,4 +60,5 @@ telegram-owner/
 
 # Private Telegram state and pilot recovery records
 /homecore/telegram/.data/
+/homecore/telegram_dm_client/.data/
 /tests/.telegram-pilot/
