@@ -16,7 +16,7 @@ class TelegramLint(unittest.TestCase):
         self.root = Path(tmp.name)
         self.runtime = self.root / "homecore/telegram"
         self.runtime.mkdir(parents=True)
-        (self.root / ".gitignore").write_text(".cache/\n/homecore/telegram/.data/\n/tests/.telegram-pilot/\n")
+        (self.root / ".gitignore").write_text(".cache/\n/homecore/telegram/.data/\n/homecore/telegram_dm_client/.data/\n/tests/.telegram-pilot/\n")
         (self.runtime / "paths.py").write_text('STATE = Path("homecore/telegram/.data")\n')
         self.source = self.runtime / "bot.py"
         subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
@@ -65,12 +65,12 @@ v = root / ".data"
 
     def test_private_index_entries(self):
         # Synthetic index entries only. No private file is created or opened.
-        for name in ("homecore/telegram/.data/state.py", "tests/.telegram-pilot/data"):
+        for name in ("homecore/telegram/.data/state.py", "homecore/telegram_dm_client/.data/home.dm.json", "tests/.telegram-pilot/data"):
             subprocess.run(["git", "update-index", "--add", "--info-only", "--cacheinfo",
                             "100644", "1" * 40, name], cwd=self.root, check=True)
         for args in ((), ("--staged",)):
             result = self.lint(*args)
-            for name in ("homecore/telegram/.data/state.py", "tests/.telegram-pilot/data"):
+            for name in ("homecore/telegram/.data/state.py", "homecore/telegram_dm_client/.data/home.dm.json", "tests/.telegram-pilot/data"):
                 self.assertIn(name, result.stderr)
 
     def test_hook_uses_index_for_runtime_tests_and_gate(self):
@@ -108,7 +108,7 @@ v = root / ".data"
     def test_ignore_negations(self):
         ignore = self.root / ".gitignore"
         original = ignore.read_text()
-        for root in ("homecore/telegram/.data", "tests/.telegram-pilot"):
+        for root in ("homecore/telegram/.data", "homecore/telegram_dm_client/.data", "tests/.telegram-pilot"):
             ignore.write_text(original + f"!/{root}/\n")
             self.assertIn(root, self.lint().stderr)
 

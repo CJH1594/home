@@ -2,6 +2,7 @@
 import ast
 import os
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -13,7 +14,7 @@ CACHE = Path.cwd() / ".cache"
 OWNER = CACHE / "telegram-owner/bin/python"
 TESTS = ("telegram", "codex", "groups", "project_room", "room_roster", "provision")
 DATA = "homecore/telegram/.data"
-PRIVATE = (DATA, "tests/.telegram-pilot")
+PRIVATE = (DATA, "homecore/telegram_dm_client/.data", "tests/.telegram-pilot")
 COMPONENT = re.compile(r"(?:^|[/\\\s=])([.]local|[.]data|[.]telegram(?:-pilot)?|tests)(?=$|[/\\\s])")
 
 
@@ -105,7 +106,57 @@ def check(tracked):
     return subprocess.call([python, "-B", "-m", "unittest", *tests])
 
 
+def voice_file(path):
+    # Check each hop before touching it. resolve() alone can cross Documents
+    # and come back out through another link.
+    if not path.is_absolute():
+        raise ValueError
+    current = Path("/")
+    pending = list(reversed(path.parts[1:]))
+    links = 0
+    while pending:
+        part = pending.pop()
+        if part == "..":
+            current = current.parent
+            continue
+        if part.casefold() == "documents" and current.samefile(Path.home()):
+            raise ValueError
+        candidate = current / part
+        mode = candidate.lstat().st_mode
+        if stat.S_ISLNK(mode):
+            links += 1
+            if links > 40:
+                raise ValueError
+            target = candidate.readlink()
+            pending.extend(reversed(target.parts))
+        else:
+            current = candidate
+    if not path.is_file():
+        raise ValueError
+
+
+def voice_paths(project):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from homecore.telegram_dm_client.local import DATA, read_private
+
+    if not re.fullmatch("[a-z0-9][a-z0-9-]{0,63}", project):
+        sys.exit("Invalid project")
+    label = "voice settings"
+    try:
+        config = DATA / (project + ".voice.json")
+        if DATA.is_symlink() or config.is_symlink():
+            raise ValueError
+        cli = read_private(config)["tailscale"]
+        for label, path in (("tailscale", Path(cli)), ("voice.crt", DATA / "voice.crt")):
+            voice_file(path)
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError):
+        sys.exit(f"Cannot verify {label} path")
+    return 0
+
+
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--voice-paths":
+        return voice_paths(sys.argv[2])
     os.environ.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
                       TMPDIR=str(CACHE), PYTHONDONTWRITEBYTECODE="1")
     if CACHE.is_symlink():
@@ -115,7 +166,7 @@ def main():
     if len(sys.argv) == 1:
         return check(tracked)
     if sys.argv[1:] != ["--staged"]:
-        sys.exit("usage: python3 tools/lint_telegram.py [--staged]")
+        sys.exit("usage: python3 tools/lint_telegram.py [--staged | --voice-paths PROJECT]")
     with tempfile.TemporaryDirectory(dir=CACHE) as tmp:
         root = Path(tmp)
         # Export only code needed by the suite. Never materialize private records.
